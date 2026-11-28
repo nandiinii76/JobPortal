@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import API from "../services/api";
 
@@ -17,6 +18,12 @@ function Jobs() {
     const [loading, setLoading] = useState(true);
     const [searching, setSearching] = useState(false);
 
+    const [applyingJobIds, setApplyingJobIds] = useState(new Set());
+    const [appliedJobIds, setAppliedJobIds] = useState(new Set());
+
+    // Prevent rapid repeated clicks before React re-renders
+    const applyingJobsRef = useRef(new Set());
+
     const [title, setTitle] = useState("");
     const [location, setLocation] = useState("");
     const [category, setCategory] = useState("");
@@ -24,6 +31,23 @@ function Jobs() {
     const [experienceLevel, setExperienceLevel] = useState("");
     const [minSalary, setMinSalary] = useState("");
     const [maxSalary, setMaxSalary] = useState("");
+
+    // ==========================================
+    // EXTRACT JOBS FROM RESPONSE
+    // ==========================================
+
+    const extractJobs = (data) => {
+
+        if (Array.isArray(data)) {
+            return data;
+        }
+
+        if (Array.isArray(data?.content)) {
+            return data.content;
+        }
+
+        return [];
+    };
 
     // ==========================================
     // LOAD ALL JOBS
@@ -39,15 +63,16 @@ function Jobs() {
 
             console.log("ALL JOBS:", response.data);
 
-            setJobs(
-                Array.isArray(response.data)
-                    ? response.data
-                    : []
-            );
+            setJobs(extractJobs(response.data));
 
         } catch (error) {
 
             console.error("LOAD JOBS ERROR:", error);
+
+            if (error.response) {
+                console.error("STATUS:", error.response.status);
+                console.error("DATA:", error.response.data);
+            }
 
             setJobs([]);
 
@@ -110,7 +135,6 @@ function Jobs() {
                 params.maxSalary = Number(maxSalary);
             }
 
-            // No filters
             if (Object.keys(params).length === 0) {
 
                 await loadJobs();
@@ -127,35 +151,18 @@ function Jobs() {
                 }
             );
 
-            console.log(
-                "SEARCH RESULTS:",
-                response.data
-            );
+            console.log("SEARCH RESULTS:", response.data);
 
-            setJobs(
-                Array.isArray(response.data)
-                    ? response.data
-                    : []
-            );
+            setJobs(extractJobs(response.data));
 
         } catch (error) {
 
-            console.error(
-                "SEARCH JOBS ERROR:",
-                error
-            );
+            console.error("SEARCH JOBS ERROR:", error);
 
             if (error.response) {
 
-                console.error(
-                    "STATUS:",
-                    error.response.status
-                );
-
-                console.error(
-                    "DATA:",
-                    error.response.data
-                );
+                console.error("STATUS:", error.response.status);
+                console.error("DATA:", error.response.data);
 
             }
 
@@ -202,43 +209,65 @@ function Jobs() {
             return;
         }
 
+        // Prevent repeated requests for the same job
+        if (
+            applyingJobsRef.current.has(jobId) ||
+            appliedJobIds.has(jobId)
+        ) {
+            return;
+        }
+
+        applyingJobsRef.current.add(jobId);
+
+        setApplyingJobIds(prev => new Set([...prev, jobId]));
+
         try {
 
-            await API.post(
-                `/applications/apply`,
-                null,
-                {
-                    params: {
-                        userId: userId,
-                        jobId: jobId
-                    }
-                }
-            );
+            await API.post(`/applications/apply/${jobId}`);
 
-            alert(
-                "Application submitted successfully."
-            );
+            setAppliedJobIds(prev => new Set([...prev, jobId]));
+
+            alert("Application submitted successfully.");
 
         } catch (error) {
 
-            console.error(
-                "APPLY JOB ERROR:",
-                error
-            );
+            console.error("APPLY JOB ERROR:", error);
 
-            if (error.response) {
+            const responseData = error.response?.data;
 
-                alert(
-                    typeof error.response.data === "string"
-                        ? error.response.data
-                        : "Failed to apply for job."
-                );
+            const errorMessage =
+                typeof responseData === "string"
+                    ? responseData
+                    : responseData?.message ||
+                      responseData?.error ||
+                      "Failed to apply for job.";
+
+            // Handle duplicate application response
+            if (
+                error.response?.status === 409 ||
+                /already applied|duplicate/i.test(errorMessage)
+            ) {
+
+                setAppliedJobIds(prev => new Set([...prev, jobId]));
+
+                alert("You have already applied for this job.");
 
             } else {
 
-                alert("Failed to apply for job.");
+                alert(errorMessage);
 
             }
+
+        } finally {
+
+            applyingJobsRef.current.delete(jobId);
+
+            setApplyingJobIds(prev => {
+                const updated = new Set(prev);
+                updated.delete(jobId);
+                return updated;
+            });
+
         }
     };
 
@@ -270,16 +299,11 @@ function Jobs() {
                 }
             );
 
-            alert(
-                "Job saved successfully."
-            );
+            alert("Job saved successfully.");
 
         } catch (error) {
 
-            console.error(
-                "SAVE JOB ERROR:",
-                error
-            );
+            console.error("SAVE JOB ERROR:", error);
 
             if (error.response) {
 
@@ -303,10 +327,9 @@ function Jobs() {
 
     const deleteJob = async (jobId) => {
 
-        const confirmed =
-            window.confirm(
-                "Are you sure you want to delete this job?"
-            );
+        const confirmed = window.confirm(
+            "Are you sure you want to delete this job?"
+        );
 
         if (!confirmed) {
             return;
@@ -314,26 +337,17 @@ function Jobs() {
 
         try {
 
-            await API.delete(
-                `/jobs/${jobId}`
-            );
+            await API.delete(`/jobs/${jobId}`);
 
-            alert(
-                "Job deleted successfully."
-            );
+            alert("Job deleted successfully.");
 
             await loadJobs();
 
         } catch (error) {
 
-            console.error(
-                "DELETE JOB ERROR:",
-                error
-            );
+            console.error("DELETE JOB ERROR:", error);
 
-            alert(
-                "Failed to delete job."
-            );
+            alert("Failed to delete job.");
         }
     };
 
@@ -373,9 +387,7 @@ function Jobs() {
 
             <div className="max-w-7xl mx-auto px-6">
 
-                {/* ==================================
-                    HEADER
-                ================================== */}
+                {/* HEADER */}
 
                 <div className="text-center mb-10">
 
@@ -389,9 +401,7 @@ function Jobs() {
 
                 </div>
 
-                {/* ==================================
-                    SEARCH PANEL
-                ================================== */}
+                {/* SEARCH PANEL */}
 
                 <div className="bg-white rounded-2xl shadow-lg p-6 mb-10">
 
@@ -401,249 +411,91 @@ function Jobs() {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
 
-                        {/* TITLE */}
-
                         <input
                             type="text"
                             placeholder="Job title or keyword"
                             value={title}
-                            onChange={(e) =>
-                                setTitle(e.target.value)
-                            }
-                            className="
-                                border
-                                border-gray-300
-                                rounded-lg
-                                px-4
-                                py-3
-                                focus:outline-none
-                                focus:ring-2
-                                focus:ring-blue-500
-                            "
+                            onChange={(e) => setTitle(e.target.value)}
+                            className="border border-gray-300 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
-
-                        {/* LOCATION */}
 
                         <input
                             type="text"
                             placeholder="Location"
                             value={location}
-                            onChange={(e) =>
-                                setLocation(e.target.value)
-                            }
-                            className="
-                                border
-                                border-gray-300
-                                rounded-lg
-                                px-4
-                                py-3
-                                focus:outline-none
-                                focus:ring-2
-                                focus:ring-blue-500
-                            "
+                            onChange={(e) => setLocation(e.target.value)}
+                            className="border border-gray-300 rounded-lg px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
                         />
-
-                        {/* CATEGORY */}
 
                         <select
                             value={category}
-                            onChange={(e) =>
-                                setCategory(e.target.value)
-                            }
-                            className="
-                                border
-                                border-gray-300
-                                rounded-lg
-                                px-4
-                                py-3
-                                bg-white
-                            "
+                            onChange={(e) => setCategory(e.target.value)}
+                            className="border border-gray-300 rounded-lg px-4 py-3 bg-white"
                         >
-
-                            <option value="">
-                                All Categories
-                            </option>
-
-                            <option value="IT">
-                                IT
-                            </option>
-
-                            <option value="Finance">
-                                Finance
-                            </option>
-
-                            <option value="HR">
-                                HR
-                            </option>
-
-                            <option value="Marketing">
-                                Marketing
-                            </option>
-
-                            <option value="Healthcare">
-                                Healthcare
-                            </option>
-
+                            <option value="">All Categories</option>
+                            <option value="IT">IT</option>
+                            <option value="Finance">Finance</option>
+                            <option value="HR">HR</option>
+                            <option value="Marketing">Marketing</option>
+                            <option value="Healthcare">Healthcare</option>
                         </select>
-
-                        {/* JOB TYPE */}
 
                         <select
                             value={jobType}
-                            onChange={(e) =>
-                                setJobType(e.target.value)
-                            }
-                            className="
-                                border
-                                border-gray-300
-                                rounded-lg
-                                px-4
-                                py-3
-                                bg-white
-                            "
+                            onChange={(e) => setJobType(e.target.value)}
+                            className="border border-gray-300 rounded-lg px-4 py-3 bg-white"
                         >
-
-                            <option value="">
-                                All Job Types
-                            </option>
-
-                            <option value="Full Time">
-                                Full Time
-                            </option>
-
-                            <option value="Part Time">
-                                Part Time
-                            </option>
-
-                            <option value="Internship">
-                                Internship
-                            </option>
-
-                            <option value="Contract">
-                                Contract
-                            </option>
-
-                            <option value="Remote">
-                                Remote
-                            </option>
-
+                            <option value="">All Job Types</option>
+                            <option value="Full Time">Full Time</option>
+                            <option value="Part Time">Part Time</option>
+                            <option value="Internship">Internship</option>
+                            <option value="Contract">Contract</option>
+                            <option value="Remote">Remote</option>
                         </select>
-
-                        {/* EXPERIENCE */}
 
                         <select
                             value={experienceLevel}
-                            onChange={(e) =>
-                                setExperienceLevel(
-                                    e.target.value
-                                )
-                            }
-                            className="
-                                border
-                                border-gray-300
-                                rounded-lg
-                                px-4
-                                py-3
-                                bg-white
-                            "
+                            onChange={(e) => setExperienceLevel(e.target.value)}
+                            className="border border-gray-300 rounded-lg px-4 py-3 bg-white"
                         >
-
-                            <option value="">
-                                All Experience Levels
-                            </option>
-
-                            <option value="Fresher">
-                                Fresher
-                            </option>
-
-                            <option value="1-3 Years">
-                                1-3 Years
-                            </option>
-
-                            <option value="3-5 Years">
-                                3-5 Years
-                            </option>
-
-                            <option value="5+ Years">
-                                5+ Years
-                            </option>
-
+                            <option value="">All Experience Levels</option>
+                            <option value="Fresher">Fresher</option>
+                            <option value="1-3 Years">1-3 Years</option>
+                            <option value="3-5 Years">3-5 Years</option>
+                            <option value="5+ Years">5+ Years</option>
                         </select>
-
-                        {/* MIN SALARY */}
 
                         <input
                             type="number"
                             placeholder="Minimum salary"
                             value={minSalary}
-                            onChange={(e) =>
-                                setMinSalary(e.target.value)
-                            }
-                            className="
-                                border
-                                border-gray-300
-                                rounded-lg
-                                px-4
-                                py-3
-                            "
+                            onChange={(e) => setMinSalary(e.target.value)}
+                            className="border border-gray-300 rounded-lg px-4 py-3"
                         />
-
-                        {/* MAX SALARY */}
 
                         <input
                             type="number"
                             placeholder="Maximum salary"
                             value={maxSalary}
-                            onChange={(e) =>
-                                setMaxSalary(e.target.value)
-                            }
-                            className="
-                                border
-                                border-gray-300
-                                rounded-lg
-                                px-4
-                                py-3
-                            "
+                            onChange={(e) => setMaxSalary(e.target.value)}
+                            className="border border-gray-300 rounded-lg px-4 py-3"
                         />
 
                     </div>
-
-                    {/* BUTTONS */}
 
                     <div className="flex flex-wrap gap-4 mt-6">
 
                         <button
                             onClick={searchJobs}
                             disabled={searching}
-                            className="
-                                bg-blue-600
-                                hover:bg-blue-700
-                                disabled:bg-blue-300
-                                text-white
-                                px-6
-                                py-3
-                                rounded-lg
-                                font-semibold
-                            "
+                            className="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white px-6 py-3 rounded-lg font-semibold"
                         >
-
-                            {searching
-                                ? "Searching..."
-                                : "🔍 Search Jobs"}
-
+                            {searching ? "Searching..." : "🔍 Search Jobs"}
                         </button>
 
                         <button
                             onClick={resetSearch}
-                            className="
-                                bg-gray-600
-                                hover:bg-gray-700
-                                text-white
-                                px-6
-                                py-3
-                                rounded-lg
-                                font-semibold
-                            "
+                            className="bg-gray-600 hover:bg-gray-700 text-white px-6 py-3 rounded-lg font-semibold"
                         >
                             Reset
                         </button>
@@ -652,28 +504,18 @@ function Jobs() {
 
                 </div>
 
-                {/* ==================================
-                    RESULT COUNT
-                ================================== */}
+                {/* RESULT COUNT */}
 
                 <div className="mb-6">
 
                     <h2 className="text-2xl font-bold text-gray-800">
-
                         {jobs.length}{" "}
-
-                        {jobs.length === 1
-                            ? "Job"
-                            : "Jobs"}{" "}
-                        Found
-
+                        {jobs.length === 1 ? "Job" : "Jobs"} Found
                     </h2>
 
                 </div>
 
-                {/* ==================================
-                    NO JOBS
-                ================================== */}
+                {/* NO JOBS */}
 
                 {jobs.length === 0 ? (
 
@@ -695,9 +537,7 @@ function Jobs() {
 
                 ) : (
 
-                    /* ==================================
-                       JOB CARDS
-                    ================================== */
+                    /* JOB CARDS */
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
 
@@ -705,14 +545,7 @@ function Jobs() {
 
                             <div
                                 key={job.id}
-                                className="
-                                    bg-white
-                                    rounded-2xl
-                                    shadow-lg
-                                    p-6
-                                    hover:shadow-xl
-                                    transition
-                                "
+                                className="bg-white rounded-2xl shadow-lg p-6 hover:shadow-xl transition"
                             >
 
                                 <div className="flex justify-between items-start gap-4">
@@ -729,15 +562,7 @@ function Jobs() {
 
                                     </div>
 
-                                    <span className="
-                                        bg-blue-100
-                                        text-blue-700
-                                        px-3
-                                        py-1
-                                        rounded-full
-                                        text-sm
-                                        font-semibold
-                                    ">
+                                    <span className="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-sm font-semibold">
                                         {job.jobType}
                                     </span>
 
@@ -746,44 +571,28 @@ function Jobs() {
                                 <div className="mt-5 space-y-2 text-gray-700">
 
                                     <p>
-                                        📍{" "}
-                                        <strong>
-                                            Location:
-                                        </strong>{" "}
+                                        📍 <strong>Location:</strong>{" "}
                                         {job.location}
                                     </p>
 
                                     <p>
-                                        💰{" "}
-                                        <strong>
-                                            Salary:
-                                        </strong>{" "}
+                                        💰 <strong>Salary:</strong>{" "}
                                         ₹{job.salary}
                                     </p>
 
                                     <p>
-                                        🏷️{" "}
-                                        <strong>
-                                            Category:
-                                        </strong>{" "}
+                                        🏷️ <strong>Category:</strong>{" "}
                                         {job.category}
                                     </p>
 
                                     <p>
-                                        🎓{" "}
-                                        <strong>
-                                            Experience:
-                                        </strong>{" "}
-                                        {job.experienceLevel}
+                                        🎓 <strong>Experience:</strong>{" "}
+                                        {job.experienceLevel || "Not specified"}
                                     </p>
 
                                 </div>
 
-                                <p className="
-                                    mt-5
-                                    text-gray-600
-                                    line-clamp-3
-                                ">
+                                <p className="mt-5 text-gray-600 line-clamp-3">
                                     {job.description}
                                 </p>
 
@@ -792,108 +601,58 @@ function Jobs() {
                                 <div className="flex flex-wrap gap-3 mt-6">
 
                                     <button
-                                        onClick={() =>
-                                            navigate(
-                                                `/jobs/${job.id}`
-                                            )
-                                        }
-                                        className="
-                                            bg-indigo-600
-                                            hover:bg-indigo-700
-                                            text-white
-                                            px-4
-                                            py-2
-                                            rounded-lg
-                                            font-semibold
-                                        "
+                                        onClick={() => navigate(`/jobs/${job.id}`)}
+                                        className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg font-semibold"
                                     >
                                         View Details
                                     </button>
 
                                     {role === "ROLE_JOB_SEEKER" && (
-
                                         <>
 
                                             <button
-                                                onClick={() =>
-                                                    applyJob(job.id)
+                                                onClick={() => applyJob(job.id)}
+                                                disabled={
+                                                    applyingJobIds.has(job.id) ||
+                                                    appliedJobIds.has(job.id)
                                                 }
-                                                className="
-                                                    bg-green-600
-                                                    hover:bg-green-700
-                                                    text-white
-                                                    px-4
-                                                    py-2
-                                                    rounded-lg
-                                                    font-semibold
-                                                "
+                                                className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white px-4 py-2 rounded-lg font-semibold"
                                             >
-                                                Apply
+                                                {applyingJobIds.has(job.id)
+                                                    ? "Applying..."
+                                                    : appliedJobIds.has(job.id)
+                                                        ? "Applied"
+                                                        : "Apply"}
                                             </button>
 
                                             <button
-                                                onClick={() =>
-                                                    saveJob(job.id)
-                                                }
-                                                className="
-                                                    bg-blue-600
-                                                    hover:bg-blue-700
-                                                    text-white
-                                                    px-4
-                                                    py-2
-                                                    rounded-lg
-                                                    font-semibold
-                                                "
+                                                onClick={() => saveJob(job.id)}
+                                                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-semibold"
                                             >
                                                 Save Job
                                             </button>
 
                                         </>
-
                                     )}
 
                                     {role === "ROLE_EMPLOYER" && (
-
                                         <>
 
                                             <button
-                                                onClick={() =>
-                                                    navigate(
-                                                        `/edit-job/${job.id}`
-                                                    )
-                                                }
-                                                className="
-                                                    bg-yellow-500
-                                                    hover:bg-yellow-600
-                                                    text-white
-                                                    px-4
-                                                    py-2
-                                                    rounded-lg
-                                                    font-semibold
-                                                "
+                                                onClick={() => navigate(`/edit-job/${job.id}`)}
+                                                className="bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded-lg font-semibold"
                                             >
                                                 Edit
                                             </button>
 
                                             <button
-                                                onClick={() =>
-                                                    deleteJob(job.id)
-                                                }
-                                                className="
-                                                    bg-red-600
-                                                    hover:bg-red-700
-                                                    text-white
-                                                    px-4
-                                                    py-2
-                                                    rounded-lg
-                                                    font-semibold
-                                                "
+                                                onClick={() => deleteJob(job.id)}
+                                                className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg font-semibold"
                                             >
                                                 Delete
                                             </button>
 
                                         </>
-
                                     )}
 
                                 </div>

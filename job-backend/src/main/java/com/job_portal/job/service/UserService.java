@@ -1,44 +1,74 @@
+
 package com.job_portal.job.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Locale;
 
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.job_portal.job.exception.UserNotFoundException;
+import com.job_portal.job.model.Company;
 import com.job_portal.job.model.User;
+import com.job_portal.job.repository.CompanyRepository;
 import com.job_portal.job.repository.UserRepository;
 
 @Service
+@Transactional
 public class UserService {
 
     private final UserRepository repo;
+    private final CompanyRepository companyRepository;
     private final PasswordEncoder passwordEncoder;
+
+    // =====================================================
+    // CONSTRUCTOR
+    // =====================================================
 
     public UserService(
             UserRepository repo,
+            CompanyRepository companyRepository,
             PasswordEncoder passwordEncoder) {
 
         this.repo = repo;
+        this.companyRepository = companyRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
     // =====================================================
-    // REGISTER USER
+    // REGISTER USER - BACKWARD COMPATIBILITY
     // =====================================================
 
     public User register(User user) {
 
+        return register(user, null);
+    }
+
+    // =====================================================
+    // REGISTER USER WITH INVITATION CODE
+    // =====================================================
+
+    public User register(
+            User user,
+            String invitationCode) {
+
         if (user == null) {
             throw new IllegalArgumentException(
-                    "User details are required");
+                    "User details are required"
+            );
         }
 
         if (user.getEmail() == null ||
                 user.getEmail().trim().isEmpty()) {
 
             throw new IllegalArgumentException(
-                    "Email is required");
+                    "Email is required"
+            );
         }
 
         String email = user.getEmail()
@@ -47,31 +77,39 @@ public class UserService {
 
         if (repo.findByEmail(email) != null) {
             throw new IllegalArgumentException(
-                    "Email already exists");
+                    "Email already exists"
+            );
         }
 
         user.setEmail(email);
 
-        // =================================================
+        // ================================================
         // PASSWORD VALIDATION
-        // =================================================
+        // ================================================
 
         if (user.getPassword() == null ||
                 user.getPassword().trim().isEmpty()) {
 
             throw new IllegalArgumentException(
-                    "Password is required");
+                    "Password is required"
+            );
         }
 
         if (user.getPassword().length() < 6) {
-
             throw new IllegalArgumentException(
-                    "Password must be at least 6 characters");
+                    "Password must be at least 6 characters"
+            );
         }
 
-        // =================================================
+        if (user.getPassword().length() > 100) {
+            throw new IllegalArgumentException(
+                    "Password cannot exceed 100 characters"
+            );
+        }
+
+        // ================================================
         // ROLE VALIDATION
-        // =================================================
+        // ================================================
 
         String role = user.getRole();
 
@@ -79,11 +117,8 @@ public class UserService {
             role = "ROLE_JOB_SEEKER";
         }
 
-        role = role
-                .trim()
-                .toUpperCase(Locale.ROOT);
+        role = role.trim().toUpperCase(Locale.ROOT);
 
-        // Backward compatibility
         if (role.equals("ROLE_USER") ||
                 role.equals("USER") ||
                 role.equals("ROLE_CANDIDATE") ||
@@ -97,32 +132,99 @@ public class UserService {
                 !role.equals("ROLE_RECRUITER")) {
 
             throw new IllegalArgumentException(
-                    "Invalid registration role");
+                    "Invalid registration role"
+            );
         }
 
         user.setRole(role);
 
-        // =================================================
+        // ================================================
+        // RECRUITER COMPANY INVITATION
+        // ================================================
+
+        if (role.equals("ROLE_RECRUITER")) {
+
+            if (invitationCode == null ||
+                    invitationCode.trim().isEmpty()) {
+
+                throw new IllegalArgumentException(
+                        "Company invitation code is required for recruiters"
+                );
+            }
+
+            String codeHash =
+                    hashInvitationCode(invitationCode.trim());
+
+            Company company = companyRepository
+                    .findByInvitationCodeHash(codeHash)
+                    .orElseThrow(() ->
+                            new IllegalArgumentException(
+                                    "Invalid company invitation code"
+                            )
+                    );
+
+            user.setCompany(company);
+        }
+
+        // ================================================
+        // PREVENT NON-RECRUITERS FROM USING INVITATIONS
+        // ================================================
+
+        if (!role.equals("ROLE_RECRUITER") &&
+                invitationCode != null &&
+                !invitationCode.trim().isEmpty()) {
+
+            throw new IllegalArgumentException(
+                    "Invitation codes are only for recruiter registration"
+            );
+        }
+
+        // ================================================
         // ENCODE PASSWORD
-        // =================================================
+        // ================================================
 
         user.setPassword(
-                passwordEncoder.encode(
-                        user.getPassword()
-                )
+                passwordEncoder.encode(user.getPassword())
         );
 
-        // =================================================
+        // ================================================
         // SAVE USER
-        // =================================================
+        // ================================================
 
         return repo.save(user);
+    }
+
+    // =====================================================
+    // HASH INVITATION CODE
+    // =====================================================
+
+    private String hashInvitationCode(String invitationCode) {
+
+        try {
+
+            MessageDigest digest =
+                    MessageDigest.getInstance("SHA-256");
+
+            byte[] hash = digest.digest(
+                    invitationCode.getBytes(StandardCharsets.UTF_8)
+            );
+
+            return HexFormat.of().formatHex(hash);
+
+        } catch (NoSuchAlgorithmException exception) {
+
+            throw new IllegalStateException(
+                    "Unable to process invitation code",
+                    exception
+            );
+        }
     }
 
     // =====================================================
     // LOGIN
     // =====================================================
 
+    @Transactional(readOnly = true)
     public User login(
             String email,
             String password) {
@@ -131,14 +233,14 @@ public class UserService {
                 email.trim().isEmpty()) {
 
             throw new IllegalArgumentException(
-                    "Email is required");
+                    "Email is required"
+            );
         }
 
-        if (password == null ||
-                password.trim().isEmpty()) {
-
+        if (password == null || password.isEmpty()) {
             throw new IllegalArgumentException(
-                    "Password is required");
+                    "Password is required"
+            );
         }
 
         String normalizedEmail = email
@@ -148,18 +250,18 @@ public class UserService {
         User user = repo.findByEmail(normalizedEmail);
 
         if (user == null) {
-
-            throw new UserNotFoundException(
-                    "User not found with email: "
-                            + normalizedEmail);
+            throw new BadCredentialsException(
+                    "Invalid email or password"
+            );
         }
 
         if (!passwordEncoder.matches(
                 password,
                 user.getPassword())) {
 
-            throw new IllegalArgumentException(
-                    "Invalid credentials");
+            throw new BadCredentialsException(
+                    "Invalid email or password"
+            );
         }
 
         return user;
@@ -169,13 +271,15 @@ public class UserService {
     // GET USER ROLE
     // =====================================================
 
+    @Transactional(readOnly = true)
     public String getUserRole(String email) {
 
         if (email == null ||
                 email.trim().isEmpty()) {
 
             throw new IllegalArgumentException(
-                    "Email is required");
+                    "Email is required"
+            );
         }
 
         String normalizedEmail = email
@@ -185,10 +289,9 @@ public class UserService {
         User user = repo.findByEmail(normalizedEmail);
 
         if (user == null) {
-
             throw new UserNotFoundException(
-                    "User not found with email: "
-                            + normalizedEmail);
+                    "User not found with email: " + normalizedEmail
+            );
         }
 
         return user.getRole();
@@ -198,19 +301,21 @@ public class UserService {
     // GET USER BY ID
     // =====================================================
 
+    @Transactional(readOnly = true)
     public User getUserById(Long userId) {
 
         if (userId == null) {
-
             throw new IllegalArgumentException(
-                    "User ID is required");
+                    "User ID is required"
+            );
         }
 
         return repo.findById(userId)
                 .orElseThrow(() ->
                         new UserNotFoundException(
-                                "User not found with ID: "
-                                        + userId));
+                                "User not found with ID: " + userId
+                        )
+                );
     }
 
     // =====================================================
@@ -223,20 +328,17 @@ public class UserService {
             String contactNumber) {
 
         if (userId == null) {
-
             throw new IllegalArgumentException(
-                    "User ID is required");
+                    "User ID is required"
+            );
         }
 
         User user = repo.findById(userId)
                 .orElseThrow(() ->
                         new UserNotFoundException(
-                                "User not found with ID: "
-                                        + userId));
-
-        // =================================================
-        // UPDATE NAME
-        // =================================================
+                                "User not found with ID: " + userId
+                        )
+                );
 
         if (name != null &&
                 !name.trim().isEmpty()) {
@@ -244,33 +346,28 @@ public class UserService {
             String updatedName = name.trim();
 
             if (updatedName.length() < 2) {
-
                 throw new IllegalArgumentException(
-                        "Name must be at least 2 characters");
+                        "Name must be at least 2 characters"
+                );
             }
 
             if (updatedName.length() > 100) {
-
                 throw new IllegalArgumentException(
-                        "Name cannot exceed 100 characters");
+                        "Name cannot exceed 100 characters"
+                );
             }
 
             user.setName(updatedName);
         }
 
-        // =================================================
-        // UPDATE CONTACT NUMBER
-        // =================================================
-
         if (contactNumber != null) {
 
-            String updatedContact =
-                    contactNumber.trim();
+            String updatedContact = contactNumber.trim();
 
             if (updatedContact.length() > 20) {
-
                 throw new IllegalArgumentException(
-                        "Contact number cannot exceed 20 characters");
+                        "Contact number cannot exceed 20 characters"
+                );
             }
 
             user.setContactNumber(updatedContact);
@@ -289,79 +386,66 @@ public class UserService {
             String newPassword) {
 
         if (userId == null) {
-
             throw new IllegalArgumentException(
-                    "User ID is required");
+                    "User ID is required"
+            );
         }
 
         if (currentPassword == null ||
-                currentPassword.trim().isEmpty()) {
+                currentPassword.isEmpty()) {
 
             throw new IllegalArgumentException(
-                    "Current password is required");
+                    "Current password is required"
+            );
         }
 
         if (newPassword == null ||
-                newPassword.trim().isEmpty()) {
+                newPassword.isEmpty()) {
 
             throw new IllegalArgumentException(
-                    "New password is required");
+                    "New password is required"
+            );
         }
 
         if (newPassword.length() < 6) {
-
             throw new IllegalArgumentException(
-                    "New password must be at least 6 characters");
+                    "New password must be at least 6 characters"
+            );
         }
 
         if (newPassword.length() > 100) {
-
             throw new IllegalArgumentException(
-                    "New password cannot exceed 100 characters");
+                    "New password cannot exceed 100 characters"
+            );
         }
-
-        // =================================================
-        // FIND USER
-        // =================================================
 
         User user = repo.findById(userId)
                 .orElseThrow(() ->
                         new UserNotFoundException(
-                                "User not found with ID: "
-                                        + userId));
-
-        // =================================================
-        // CHECK CURRENT PASSWORD
-        // =================================================
+                                "User not found with ID: " + userId
+                        )
+                );
 
         if (!passwordEncoder.matches(
                 currentPassword,
                 user.getPassword())) {
 
             throw new IllegalArgumentException(
-                    "Current password is incorrect");
+                    "Current password is incorrect"
+            );
         }
-
-        // =================================================
-        // PREVENT SAME PASSWORD
-        // =================================================
 
         if (passwordEncoder.matches(
                 newPassword,
                 user.getPassword())) {
 
             throw new IllegalArgumentException(
-                    "New password must be different from current password");
+                    "New password must be different from current password"
+            );
         }
 
-        // =================================================
-        // ENCODE NEW PASSWORD
-        // =================================================
-
         user.setPassword(
-                passwordEncoder.encode(
-                        newPassword
-                )
+                passwordEncoder.encode(newPassword)
         );
 
         repo.save(user);

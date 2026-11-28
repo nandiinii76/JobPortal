@@ -1,3 +1,4 @@
+
 package com.job_portal.job.model;
 
 import java.util.ArrayList;
@@ -64,6 +65,15 @@ public class User {
 
     @Column(length = 20)
     private String contactNumber;
+
+    // ==========================================
+    // COMPANY MEMBERSHIP
+    // ==========================================
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "company_id")
+    @JsonIgnore
+    private Company company;
 
     // ==========================================
     // APPLICATIONS
@@ -218,6 +228,18 @@ public class User {
             String contactNumber) {
 
         this.contactNumber = contactNumber;
+    }
+
+    // ==========================================
+    // COMPANY MEMBERSHIP
+    // ==========================================
+
+    public Company getCompany() {
+        return company;
+    }
+
+    public void setCompany(Company company) {
+        this.company = company;
     }
 
     // ==========================================

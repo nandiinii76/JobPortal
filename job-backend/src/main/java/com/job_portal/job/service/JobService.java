@@ -1,3 +1,4 @@
+
 package com.job_portal.job.service;
 
 import java.util.List;
@@ -41,12 +42,11 @@ public class JobService {
 
     @Transactional(readOnly = true)
     public List<Job> getAllJobs() {
-
         return jobRepository.findAll();
     }
 
     // =====================================================
-    // GET JOBS - PAGINATED
+    // GET ALL JOBS - PAGINATED
     // =====================================================
 
     @Transactional(readOnly = true)
@@ -92,69 +92,61 @@ public class JobService {
 
         validateJobRequest(request);
 
-        User employer =
-                findUserByEmail(employerEmail);
-
-        if (employer == null) {
-            throw new IllegalArgumentException(
-                    "Employer account not found"
-            );
-        }
+        User employer = findUserByEmail(employerEmail);
 
         validateEmployerRole(employer);
 
         Job job = new Job();
 
-        job.setTitle(
-                request.getTitle().trim()
-        );
+        job.setTitle(request.getTitle().trim());
 
-        job.setCompany(
-                request.getCompany().trim()
-        );
+        job.setLocation(request.getLocation().trim());
 
-        job.setLocation(
-                request.getLocation().trim()
-        );
+        job.setDescription(request.getDescription().trim());
 
-        job.setDescription(
-                request.getDescription().trim()
-        );
-
-        job.setSalary(
-                request.getSalary()
-        );
+        job.setSalary(request.getSalary());
 
         job.setCategory(
-                cleanOptionalValue(
-                        request.getCategory()
-                )
+                cleanOptionalValue(request.getCategory())
         );
 
         job.setJobType(
-                cleanOptionalValue(
-                        request.getJobType()
-                )
+                cleanOptionalValue(request.getJobType())
         );
 
         job.setExperienceLevel(
-                cleanOptionalValue(
-                        request.getExperienceLevel()
-                )
+                cleanOptionalValue(request.getExperienceLevel())
         );
 
+        // Preserve the original job creator.
         job.setEmployer(employer);
+
+        // Associate the job with the employer's company.
+        if (employer.getCompany() != null) {
+
+            job.setCompanyEntity(employer.getCompany());
+
+            // Company entity is the source of truth.
+            job.setCompany(
+                    employer.getCompany().getCompanyName()
+            );
+
+        } else {
+
+            // Backward compatibility for accounts
+            // that have not created/joined a company yet.
+            job.setCompany(request.getCompany().trim());
+        }
 
         return jobRepository.save(job);
     }
 
     // =====================================================
-    // GET JOBS BY EMPLOYER
+    // GET JOBS BY EMPLOYER / COMPANY
     // =====================================================
 
     @Transactional(readOnly = true)
-    public List<Job> getJobsByEmployer(
-            Long employerId) {
+    public List<Job> getJobsByEmployer(Long employerId) {
 
         if (employerId == null) {
             throw new IllegalArgumentException(
@@ -162,13 +154,27 @@ public class JobService {
             );
         }
 
-        return jobRepository.findByEmployerId(
-                employerId
-        );
+        User employer = userRepository.findById(employerId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Employer not found"
+                        )
+                );
+
+        // Return all jobs belonging to the employer's company.
+        if (employer.getCompany() != null) {
+
+            return jobRepository.findByCompanyEntityId(
+                    employer.getCompany().getId()
+            );
+        }
+
+        // Legacy fallback for users without company membership.
+        return jobRepository.findByEmployerId(employerId);
     }
 
     // =====================================================
-    // GET PAGINATED JOBS BY EMPLOYER
+    // GET PAGINATED JOBS BY EMPLOYER / COMPANY
     // =====================================================
 
     @Transactional(readOnly = true)
@@ -188,6 +194,31 @@ public class JobService {
             );
         }
 
+        User employer = userRepository.findById(employerId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Employer not found"
+                        )
+                );
+
+        if (employer.getCompany() != null) {
+
+            Long companyId = employer.getCompany().getId();
+
+            Specification<Job> specification =
+                    (root, query, criteriaBuilder) ->
+                            criteriaBuilder.equal(
+                                    root.get("companyEntity").get("id"),
+                                    companyId
+                            );
+
+            return jobRepository.findAll(
+                    specification,
+                    pageable
+            );
+        }
+
+        // Legacy fallback.
         return jobRepository.findAll(
                 JobSpecification.employerIdEquals(employerId),
                 pageable
@@ -195,7 +226,7 @@ public class JobService {
     }
 
     // =====================================================
-    // GET JOB OWNER ID
+    // GET ORIGINAL JOB CREATOR ID
     // =====================================================
 
     @Transactional(readOnly = true)
@@ -205,13 +236,10 @@ public class JobService {
             return null;
         }
 
-        Job job =
-                jobRepository.findById(jobId)
-                        .orElse(null);
+        Job job = jobRepository.findById(jobId)
+                .orElse(null);
 
-        if (job == null ||
-                job.getEmployer() == null) {
-
+        if (job == null || job.getEmployer() == null) {
             return null;
         }
 
@@ -219,7 +247,7 @@ public class JobService {
     }
 
     // =====================================================
-    // CHECK JOB OWNERSHIP
+    // CHECK COMPANY JOB ACCESS
     // =====================================================
 
     @Transactional(readOnly = true)
@@ -234,22 +262,16 @@ public class JobService {
             return false;
         }
 
-        User employer =
-                findUserByEmail(employerEmail);
+        User user = findUserByEmail(employerEmail);
 
-        if (employer == null ||
-                employer.getId() == null) {
-
+        if (user == null) {
             return false;
         }
 
-        Long jobOwnerId =
-                getJobOwnerId(jobId);
+        Job job = jobRepository.findById(jobId)
+                .orElse(null);
 
-        return jobOwnerId != null &&
-                jobOwnerId.equals(
-                        employer.getId()
-                );
+        return isOwnedByUser(job, user);
     }
 
     // =====================================================
@@ -269,22 +291,14 @@ public class JobService {
 
         validateJobRequest(request);
 
-        Job job =
-                jobRepository.findById(id)
-                        .orElseThrow(() ->
-                                new IllegalArgumentException(
-                                        "Job not found with ID: " + id
-                                )
-                        );
+        Job job = jobRepository.findById(id)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Job not found with ID: " + id
+                        )
+                );
 
-        User employer =
-                findUserByEmail(employerEmail);
-
-        if (employer == null) {
-            throw new IllegalArgumentException(
-                    "Employer account not found"
-            );
-        }
+        User employer = findUserByEmail(employerEmail);
 
         validateEmployerRole(employer);
 
@@ -294,10 +308,7 @@ public class JobService {
             );
         }
 
-        updateJobFields(
-                job,
-                request
-        );
+        updateJobFields(job, request);
 
         return jobRepository.save(job);
     }
@@ -316,22 +327,14 @@ public class JobService {
             );
         }
 
-        Job job =
-                jobRepository.findById(id)
-                        .orElseThrow(() ->
-                                new IllegalArgumentException(
-                                        "Job not found with ID: " + id
-                                )
-                        );
+        Job job = jobRepository.findById(id)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Job not found with ID: " + id
+                        )
+                );
 
-        User employer =
-                findUserByEmail(employerEmail);
-
-        if (employer == null) {
-            throw new IllegalArgumentException(
-                    "Employer account not found"
-            );
-        }
+        User employer = findUserByEmail(employerEmail);
 
         validateEmployerRole(employer);
 
@@ -352,7 +355,6 @@ public class JobService {
 
     @Transactional(readOnly = true)
     public long getJobCount() {
-
         return jobRepository.count();
     }
 
@@ -377,53 +379,26 @@ public class JobService {
             );
         }
 
-        validateSalaryRange(
-                minSalary,
-                maxSalary
-        );
+        validateSalaryRange(minSalary, maxSalary);
 
-        /*
-         * Build the search dynamically using
-         * JobSpecification.
-         */
         Specification<Job> specification =
                 Specification.where(null);
-
-        // =================================================
-        // TITLE
-        // =================================================
 
         specification = specification.and(
                 JobSpecification.titleContains(title)
         );
 
-        // =================================================
-        // LOCATION
-        // =================================================
-
         specification = specification.and(
                 JobSpecification.locationContains(location)
         );
-
-        // =================================================
-        // CATEGORY
-        // =================================================
 
         specification = specification.and(
                 JobSpecification.categoryContains(category)
         );
 
-        // =================================================
-        // JOB TYPE
-        // =================================================
-
         specification = specification.and(
                 JobSpecification.jobTypeContains(jobType)
         );
-
-        // =================================================
-        // EXPERIENCE LEVEL
-        // =================================================
 
         specification = specification.and(
                 JobSpecification.experienceLevelContains(
@@ -431,19 +406,11 @@ public class JobService {
                 )
         );
 
-        // =================================================
-        // MINIMUM SALARY
-        // =================================================
-
         specification = specification.and(
                 JobSpecification.salaryGreaterThanOrEqual(
                         minSalary
                 )
         );
-
-        // =================================================
-        // MAXIMUM SALARY
-        // =================================================
 
         specification = specification.and(
                 JobSpecification.salaryLessThanOrEqual(
@@ -463,47 +430,38 @@ public class JobService {
 
     private User findUserByEmail(String email) {
 
-        if (email == null ||
-                email.trim().isEmpty()) {
-
+        if (email == null || email.trim().isEmpty()) {
             throw new IllegalArgumentException(
-                    "Authenticated employer is required"
+                    "Authenticated employer or recruiter is required"
             );
         }
 
-        String normalizedEmail =
-                email.trim()
-                        .toLowerCase(Locale.ROOT);
+        String normalizedEmail = email.trim()
+                .toLowerCase(Locale.ROOT);
 
-        return userRepository.findByEmail(
-                normalizedEmail
-        );
+        return userRepository.findByEmail(normalizedEmail);
     }
 
     // =====================================================
-    // VALIDATE EMPLOYER ROLE
+    // VALIDATE EMPLOYER / RECRUITER ROLE
     // =====================================================
 
     private void validateEmployerRole(User user) {
 
-        String role =
-                user.getRole();
-
-        if (role == null) {
-
+        if (user == null || user.getRole() == null) {
             throw new IllegalArgumentException(
                     "Only employers or recruiters can manage jobs"
             );
         }
 
-        String normalizedRole =
-                role.trim()
-                        .toUpperCase(Locale.ROOT);
+        String role = user.getRole()
+                .trim()
+                .toUpperCase(Locale.ROOT);
 
-        if (!normalizedRole.equals("ROLE_EMPLOYER")
-                && !normalizedRole.equals("EMPLOYER")
-                && !normalizedRole.equals("ROLE_RECRUITER")
-                && !normalizedRole.equals("RECRUITER")) {
+        if (!role.equals("ROLE_EMPLOYER")
+                && !role.equals("EMPLOYER")
+                && !role.equals("ROLE_RECRUITER")
+                && !role.equals("RECRUITER")) {
 
             throw new IllegalArgumentException(
                     "Only employers or recruiters can manage jobs"
@@ -512,21 +470,35 @@ public class JobService {
     }
 
     // =====================================================
-    // CHECK JOB OWNERSHIP
+    // CHECK COMPANY MEMBERSHIP / LEGACY OWNERSHIP
     // =====================================================
 
     private boolean isOwnedByUser(
             Job job,
             User user) {
 
-        return job != null
+        if (job == null ||
+                user == null ||
+                user.getId() == null) {
+
+            return false;
+        }
+
+        // Company-based authorization.
+        if (job.getCompanyEntity() != null &&
+                user.getCompany() != null) {
+
+            return job.getCompanyEntity().getId() != null
+                    && job.getCompanyEntity().getId()
+                            .equals(user.getCompany().getId());
+        }
+
+        // Legacy jobs without a company association:
+        // only their original creator can manage them.
+        return job.getCompanyEntity() == null
                 && job.getEmployer() != null
                 && job.getEmployer().getId() != null
-                && user != null
-                && user.getId() != null
-                && job.getEmployer()
-                        .getId()
-                        .equals(user.getId());
+                && job.getEmployer().getId().equals(user.getId());
     }
 
     // =====================================================
@@ -537,96 +509,80 @@ public class JobService {
             Job job,
             CreateJobRequest request) {
 
-        job.setTitle(
-                request.getTitle().trim()
-        );
+        job.setTitle(request.getTitle().trim());
 
-        job.setCompany(
-                request.getCompany().trim()
-        );
+        job.setLocation(request.getLocation().trim());
 
-        job.setLocation(
-                request.getLocation().trim()
-        );
+        job.setDescription(request.getDescription().trim());
 
-        job.setDescription(
-                request.getDescription().trim()
-        );
-
-        job.setSalary(
-                request.getSalary()
-        );
+        job.setSalary(request.getSalary());
 
         job.setCategory(
-                cleanOptionalValue(
-                        request.getCategory()
-                )
+                cleanOptionalValue(request.getCategory())
         );
 
         job.setJobType(
-                cleanOptionalValue(
-                        request.getJobType()
-                )
+                cleanOptionalValue(request.getJobType())
         );
 
         job.setExperienceLevel(
-                cleanOptionalValue(
-                        request.getExperienceLevel()
-                )
+                cleanOptionalValue(request.getExperienceLevel())
         );
+
+        // Do not allow a job update to change its company.
+        // The company profile is the source of truth.
+        if (job.getCompanyEntity() == null) {
+            job.setCompany(request.getCompany().trim());
+        } else {
+            job.setCompany(
+                    job.getCompanyEntity().getCompanyName()
+            );
+        }
     }
 
     // =====================================================
     // VALIDATE JOB REQUEST
     // =====================================================
 
-    private void validateJobRequest(
-            CreateJobRequest request) {
+    private void validateJobRequest(CreateJobRequest request) {
 
         if (request == null) {
-
             throw new IllegalArgumentException(
                     "Job details are required"
             );
         }
 
         if (!hasText(request.getTitle())) {
-
             throw new IllegalArgumentException(
                     "Job title is required"
             );
         }
 
         if (!hasText(request.getCompany())) {
-
             throw new IllegalArgumentException(
                     "Company name is required"
             );
         }
 
         if (!hasText(request.getLocation())) {
-
             throw new IllegalArgumentException(
                     "Location is required"
             );
         }
 
         if (!hasText(request.getDescription())) {
-
             throw new IllegalArgumentException(
                     "Job description is required"
             );
         }
 
         if (request.getSalary() == null) {
-
             throw new IllegalArgumentException(
                     "Salary is required"
             );
         }
 
         if (request.getSalary() < 0) {
-
             throw new IllegalArgumentException(
                     "Salary cannot be negative"
             );
@@ -641,17 +597,13 @@ public class JobService {
             Double minSalary,
             Double maxSalary) {
 
-        if (minSalary != null &&
-                minSalary < 0) {
-
+        if (minSalary != null && minSalary < 0) {
             throw new IllegalArgumentException(
                     "Minimum salary cannot be negative"
             );
         }
 
-        if (maxSalary != null &&
-                maxSalary < 0) {
-
+        if (maxSalary != null && maxSalary < 0) {
             throw new IllegalArgumentException(
                     "Maximum salary cannot be negative"
             );
@@ -671,8 +623,7 @@ public class JobService {
     // OPTIONAL VALUE CLEANUP
     // =====================================================
 
-    private String cleanOptionalValue(
-            String value) {
+    private String cleanOptionalValue(String value) {
 
         if (!hasText(value)) {
             return null;

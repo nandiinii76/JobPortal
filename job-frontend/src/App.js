@@ -1,3 +1,4 @@
+
 import {
     BrowserRouter,
     Routes,
@@ -174,10 +175,13 @@ function App() {
                     }
                 />
 
+                {/* Employer and recruiter company profile access */}
                 <Route
                     path="/employer-profile"
                     element={
-                        <ProtectedRoute role="ROLE_EMPLOYER">
+                        <ProtectedRoute
+                            roles={["ROLE_EMPLOYER", "ROLE_RECRUITER"]}
+                        >
                             <EmployerProfile />
                         </ProtectedRoute>
                     }

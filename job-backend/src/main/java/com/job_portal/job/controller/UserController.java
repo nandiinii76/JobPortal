@@ -1,3 +1,4 @@
+
 package com.job_portal.job.controller;
 
 import com.job_portal.job.dto.AuthResponse;
@@ -55,7 +56,11 @@ public class UserController {
         user.setRole(request.getRole());
         user.setContactNumber(request.getContactNumber());
 
-        User savedUser = service.register(user);
+        // Register user and validate recruiter invitation code.
+        User savedUser = service.register(
+                user,
+                request.getInvitationCode()
+        );
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)

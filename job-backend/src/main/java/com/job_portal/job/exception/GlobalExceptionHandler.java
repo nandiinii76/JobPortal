@@ -1,11 +1,12 @@
+
 package com.job_portal.job.exception;
 
-import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import com.job_portal.job.dto.ApiError;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -13,7 +14,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 
-import com.job_portal.job.dto.ApiError;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -27,8 +30,7 @@ public class GlobalExceptionHandler {
             MethodArgumentNotValidException exception,
             WebRequest request) {
 
-        Map<String, String> errors =
-                new LinkedHashMap<>();
+        Map<String, String> errors = new LinkedHashMap<>();
 
         for (FieldError error :
                 exception.getBindingResult().getFieldErrors()) {
@@ -47,6 +49,22 @@ public class GlobalExceptionHandler {
         );
     }
 
+    // =====================================================
+    // INVALID REQUEST BODY
+    // =====================================================
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> handleInvalidRequest(
+            HttpMessageNotReadableException exception,
+            WebRequest request) {
+
+        return buildError(
+                HttpStatus.BAD_REQUEST,
+                "Invalid or malformed request body",
+                request,
+                null
+        );
+    }
 
     // =====================================================
     // AUTHENTICATION ERRORS
@@ -59,12 +77,28 @@ public class GlobalExceptionHandler {
 
         return buildError(
                 HttpStatus.UNAUTHORIZED,
-                "Authentication failed",
+                "Invalid email or password",
                 request,
                 null
         );
     }
 
+    // =====================================================
+    // DATABASE CONFLICTS
+    // =====================================================
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiError> handleDataConflict(
+            DataIntegrityViolationException exception,
+            WebRequest request) {
+
+        return buildError(
+                HttpStatus.CONFLICT,
+                "The request conflicts with existing data",
+                request,
+                null
+        );
+    }
 
     // =====================================================
     // USER NOT FOUND
@@ -83,9 +117,8 @@ public class GlobalExceptionHandler {
         );
     }
 
-
     // =====================================================
-    // ILLEGAL ARGUMENT
+    // INVALID ARGUMENT
     // =====================================================
 
     @ExceptionHandler(IllegalArgumentException.class)
@@ -100,25 +133,6 @@ public class GlobalExceptionHandler {
                 null
         );
     }
-
-
-    // =====================================================
-    // RUNTIME EXCEPTION
-    // =====================================================
-
-    @ExceptionHandler(RuntimeException.class)
-    public ResponseEntity<ApiError> handleRuntime(
-            RuntimeException exception,
-            WebRequest request) {
-
-        return buildError(
-                HttpStatus.BAD_REQUEST,
-                exception.getMessage(),
-                request,
-                null
-        );
-    }
-
 
     // =====================================================
     // GENERAL EXCEPTION
@@ -137,9 +151,8 @@ public class GlobalExceptionHandler {
         );
     }
 
-
     // =====================================================
-    // BUILD ERROR RESPONSE
+    // COMMON ERROR RESPONSE
     // =====================================================
 
     private ResponseEntity<ApiError> buildError(

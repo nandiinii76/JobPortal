@@ -1,57 +1,62 @@
-package com.job_portal.job.controller;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+package com.job_portal.job.controller;
 
 import com.job_portal.job.model.User;
 import com.job_portal.job.service.EmployerProfileService;
+
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/employer")
 @CrossOrigin(origins = "*")
 public class EmployerProfileController {
 
-    @Autowired
-    private EmployerProfileService employerProfileService;
+    private final EmployerProfileService employerProfileService;
+
+    public EmployerProfileController(
+            EmployerProfileService employerProfileService) {
+        this.employerProfileService = employerProfileService;
+    }
 
     // ==========================================
-    // Get Employer Profile
+    // Get Own Profile
     // GET /employer/{id}
     // ==========================================
     @GetMapping("/{id}")
-    public ResponseEntity<?> getEmployerProfile(@PathVariable Long id) {
+    @PreAuthorize("hasAnyRole('EMPLOYER', 'RECRUITER')")
+    public ResponseEntity<?> getEmployerProfile(
+            @PathVariable Long id,
+            Authentication authentication) {
 
-        User employer = employerProfileService.getEmployerProfile(id);
-
-        if (employer == null) {
-            return ResponseEntity
-                    .badRequest()
-                    .body("Employer not found.");
-        }
+        User employer = employerProfileService.getEmployerProfile(
+                id,
+                authentication.getName()
+        );
 
         return ResponseEntity.ok(employer);
     }
 
     // ==========================================
-    // Update Employer Profile
+    // Update Own Employer Profile
     // PUT /employer/{id}
     // ==========================================
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('EMPLOYER')")
     public ResponseEntity<?> updateEmployerProfile(
             @PathVariable Long id,
-            @RequestBody User user) {
+            @RequestBody User user,
+            Authentication authentication) {
 
         User updatedEmployer =
-                employerProfileService.updateEmployerProfile(id, user);
-
-        if (updatedEmployer == null) {
-            return ResponseEntity
-                    .badRequest()
-                    .body("Employer not found.");
-        }
+                employerProfileService.updateEmployerProfile(
+                        id,
+                        authentication.getName(),
+                        user
+                );
 
         return ResponseEntity.ok(updatedEmployer);
     }
-
 }

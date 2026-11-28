@@ -1,14 +1,31 @@
+
 package com.job_portal.job.model;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "jobs")
+@Table(
+    name = "jobs",
+    indexes = {
+        @Index(name = "idx_job_company", columnList = "company_id"),
+        @Index(name = "idx_job_employer", columnList = "employer_id")
+    }
+)
 public class Job {
+
+    // =====================================================
+    // PRIMARY KEY
+    // =====================================================
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+
+    // =====================================================
+    // JOB DETAILS
+    // =====================================================
 
     @Column(nullable = false, length = 150)
     private String title;
@@ -34,9 +51,22 @@ public class Job {
     @Column(length = 50)
     private String experienceLevel;
 
+    // =====================================================
+    // ORIGINAL JOB CREATOR
+    // =====================================================
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "employer_id", nullable = false)
     private User employer;
+
+    // =====================================================
+    // COMPANY MEMBERSHIP
+    // =====================================================
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "company_id")
+    @JsonIgnore
+    private Company companyEntity;
 
     // =====================================================
     // CONSTRUCTORS
@@ -121,11 +151,27 @@ public class Job {
         this.experienceLevel = experienceLevel;
     }
 
+    // =====================================================
+    // EMPLOYER
+    // =====================================================
+
     public User getEmployer() {
         return employer;
     }
 
     public void setEmployer(User employer) {
         this.employer = employer;
+    }
+
+    // =====================================================
+    // COMPANY MEMBERSHIP
+    // =====================================================
+
+    public Company getCompanyEntity() {
+        return companyEntity;
+    }
+
+    public void setCompanyEntity(Company companyEntity) {
+        this.companyEntity = companyEntity;
     }
 }

@@ -1,6 +1,6 @@
 package com.job_portal.job.controller;
 
-import java.io.IOException;
+import java.util.Locale;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
@@ -8,10 +8,21 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.job_portal.job.model.Resume;
+import com.job_portal.job.model.User;
+import com.job_portal.job.repository.UserRepository;
 import com.job_portal.job.service.ResumeService;
 
 @RestController
@@ -22,6 +33,23 @@ public class ResumeController {
     @Autowired
     private ResumeService resumeService;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    private ResponseEntity<?> verifyOwner(Long requestedUserId, Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return ResponseEntity.status(401).body("Authentication is required.");
+        }
+
+        User currentUser = userRepository.findByEmail(
+                authentication.getName().trim().toLowerCase(Locale.ROOT));
+        if (currentUser == null || currentUser.getId() == null
+                || !currentUser.getId().equals(requestedUserId)) {
+            return ResponseEntity.status(403).body("You are not authorized to access this resume.");
+        }
+        return null;
+    }
+
     // ==========================================
     // SAVE RESUME PROFILE INFORMATION
     // ==========================================
@@ -29,8 +57,12 @@ public class ResumeController {
     @PostMapping
     public ResponseEntity<?> saveProfile(
             @RequestParam Long userId,
-            @RequestBody Resume resume
+            @RequestBody Resume resume,
+            Authentication authentication
     ) {
+
+        ResponseEntity<?> ownershipError = verifyOwner(userId, authentication);
+        if (ownershipError != null) return ownershipError;
 
         try {
 
@@ -57,8 +89,12 @@ public class ResumeController {
     @PostMapping("/upload")
     public ResponseEntity<?> uploadResume(
             @RequestParam("file") MultipartFile file,
-            @RequestParam Long userId
+            @RequestParam Long userId,
+            Authentication authentication
     ) {
+
+        ResponseEntity<?> ownershipError = verifyOwner(userId, authentication);
+        if (ownershipError != null) return ownershipError;
 
         try {
 
@@ -90,8 +126,12 @@ public class ResumeController {
 
     @GetMapping("/{userId}")
     public ResponseEntity<?> getResume(
-            @PathVariable Long userId
+            @PathVariable Long userId,
+            Authentication authentication
     ) {
+
+        ResponseEntity<?> ownershipError = verifyOwner(userId, authentication);
+        if (ownershipError != null) return ownershipError;
 
         try {
 
@@ -122,8 +162,12 @@ public class ResumeController {
     @GetMapping("/download/{resumeId}")
     public ResponseEntity<?> downloadResume(
             @PathVariable Long resumeId,
-            @RequestParam Long userId
+            @RequestParam Long userId,
+            Authentication authentication
     ) {
+
+        ResponseEntity<?> ownershipError = verifyOwner(userId, authentication);
+        if (ownershipError != null) return ownershipError;
 
         try {
 
@@ -164,12 +208,6 @@ public class ResumeController {
                     .badRequest()
                     .body(e.getMessage());
 
-        } catch (IOException e) {
-
-            return ResponseEntity
-                    .notFound()
-                    .build();
-
         } catch (Exception e) {
 
             return ResponseEntity
@@ -196,8 +234,12 @@ public class ResumeController {
 
     @DeleteMapping("/{userId}")
     public ResponseEntity<?> deleteResume(
-            @PathVariable Long userId
+            @PathVariable Long userId,
+            Authentication authentication
     ) {
+
+        ResponseEntity<?> ownershipError = verifyOwner(userId, authentication);
+        if (ownershipError != null) return ownershipError;
 
         try {
 

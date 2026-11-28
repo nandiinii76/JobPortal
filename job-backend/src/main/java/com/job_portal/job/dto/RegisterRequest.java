@@ -1,3 +1,4 @@
+
 package com.job_portal.job.dto;
 
 import jakarta.validation.constraints.Email;
@@ -60,6 +61,16 @@ public class RegisterRequest {
     private String contactNumber;
 
     // ==========================================
+    // COMPANY INVITATION CODE
+    // ==========================================
+
+    @Size(
+            max = 128,
+            message = "Invitation code cannot exceed 128 characters"
+    )
+    private String invitationCode;
+
+    // ==========================================
     // CONSTRUCTOR
     // ==========================================
 
@@ -90,6 +101,10 @@ public class RegisterRequest {
         return contactNumber;
     }
 
+    public String getInvitationCode() {
+        return invitationCode;
+    }
+
     // ==========================================
     // SETTERS
     // ==========================================
@@ -112,5 +127,9 @@ public class RegisterRequest {
 
     public void setContactNumber(String contactNumber) {
         this.contactNumber = contactNumber;
+    }
+
+    public void setInvitationCode(String invitationCode) {
+        this.invitationCode = invitationCode;
     }
 }

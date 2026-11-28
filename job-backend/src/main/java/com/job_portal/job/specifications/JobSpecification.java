@@ -9,6 +9,41 @@ public final class JobSpecification {
         // Utility class
     }
 
+    // Search helpers used by the legacy job-search service.
+    public static Specification<Job> hasKeyword(String keyword) {
+        if (keyword == null || keyword.isBlank()) return null;
+        String search = "%" + keyword.trim().toLowerCase() + "%";
+        return (root, query, cb) -> cb.or(
+                cb.like(cb.lower(root.get("title")), search),
+                cb.like(cb.lower(root.get("company")), search),
+                cb.like(cb.lower(root.get("description")), search),
+                cb.like(cb.lower(root.get("location")), search));
+    }
+
+    public static Specification<Job> hasLocation(String location) {
+        return locationContains(location);
+    }
+
+    public static Specification<Job> hasCategory(String category) {
+        return categoryContains(category);
+    }
+
+    public static Specification<Job> hasJobType(String jobType) {
+        return jobTypeContains(jobType);
+    }
+
+    public static Specification<Job> hasExperienceLevel(String level) {
+        return experienceLevelContains(level);
+    }
+
+    public static Specification<Job> hasMinimumSalary(Double salary) {
+        return salaryGreaterThanOrEqual(salary);
+    }
+
+    public static Specification<Job> hasMaximumSalary(Double salary) {
+        return salaryLessThanOrEqual(salary);
+    }
+
     // =====================================================
     // TITLE
     // =====================================================

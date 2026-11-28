@@ -2,66 +2,41 @@ package com.job_portal.job.dto;
 
 public class EmployerAnalyticsResponse {
 
-    private Long totalJobs;
     private Long totalApplications;
-    private Long shortlistedApplications;
-    private Long rejectedApplications;
-    private Long pendingApplications;
+    private Long applied;
+    private Long shortlisted;
+    private Long interview;
+    private Long rejected;
+    private Long hired;
 
     public EmployerAnalyticsResponse() {
     }
 
-    public EmployerAnalyticsResponse(
-            Long totalJobs,
-            Long totalApplications,
-            Long shortlistedApplications,
-            Long rejectedApplications,
-            Long pendingApplications) {
-
-        this.totalJobs = totalJobs;
-        this.totalApplications = totalApplications;
-        this.shortlistedApplications = shortlistedApplications;
-        this.rejectedApplications = rejectedApplications;
-        this.pendingApplications = pendingApplications;
+    public static Builder builder() {
+        return new Builder();
     }
 
-    public Long getTotalJobs() {
-        return totalJobs;
-    }
+    public Long getTotalApplications() { return totalApplications; }
+    public void setTotalApplications(Long value) { this.totalApplications = value; }
+    public Long getApplied() { return applied; }
+    public void setApplied(Long value) { this.applied = value; }
+    public Long getShortlisted() { return shortlisted; }
+    public void setShortlisted(Long value) { this.shortlisted = value; }
+    public Long getInterview() { return interview; }
+    public void setInterview(Long value) { this.interview = value; }
+    public Long getRejected() { return rejected; }
+    public void setRejected(Long value) { this.rejected = value; }
+    public Long getHired() { return hired; }
+    public void setHired(Long value) { this.hired = value; }
 
-    public void setTotalJobs(Long totalJobs) {
-        this.totalJobs = totalJobs;
-    }
-
-    public Long getTotalApplications() {
-        return totalApplications;
-    }
-
-    public void setTotalApplications(Long totalApplications) {
-        this.totalApplications = totalApplications;
-    }
-
-    public Long getShortlistedApplications() {
-        return shortlistedApplications;
-    }
-
-    public void setShortlistedApplications(Long shortlistedApplications) {
-        this.shortlistedApplications = shortlistedApplications;
-    }
-
-    public Long getRejectedApplications() {
-        return rejectedApplications;
-    }
-
-    public void setRejectedApplications(Long rejectedApplications) {
-        this.rejectedApplications = rejectedApplications;
-    }
-
-    public Long getPendingApplications() {
-        return pendingApplications;
-    }
-
-    public void setPendingApplications(Long pendingApplications) {
-        this.pendingApplications = pendingApplications;
+    public static class Builder {
+        private final EmployerAnalyticsResponse response = new EmployerAnalyticsResponse();
+        public Builder totalApplications(Long value) { response.totalApplications = value; return this; }
+        public Builder applied(Long value) { response.applied = value; return this; }
+        public Builder shortlisted(Long value) { response.shortlisted = value; return this; }
+        public Builder interview(Long value) { response.interview = value; return this; }
+        public Builder rejected(Long value) { response.rejected = value; return this; }
+        public Builder hired(Long value) { response.hired = value; return this; }
+        public EmployerAnalyticsResponse build() { return response; }
     }
 }

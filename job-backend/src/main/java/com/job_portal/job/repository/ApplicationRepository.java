@@ -117,4 +117,15 @@ public interface ApplicationRepository
     void deleteByJobId(
             Long jobId
     );
+
+    @org.springframework.data.jpa.repository.Query("""
+            SELECT a
+            FROM Application a
+            JOIN FETCH a.job
+            JOIN FETCH a.user
+            WHERE a.user.id = :userId
+            """)
+    List<Application> findApplicationsWithJobAndUserByUserId(
+            @org.springframework.data.repository.query.Param("userId") Long userId
+    );
 }

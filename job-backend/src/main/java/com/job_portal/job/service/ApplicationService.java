@@ -1,3 +1,4 @@
+
 package com.job_portal.job.service;
 
 import java.util.List;
@@ -42,24 +43,18 @@ public class ApplicationService {
     // APPLY FOR JOB
     // =====================================================
 
-    public Application applyJob(
-            String userEmail,
-            Long jobId) {
+    public Application applyJob(String userEmail, Long jobId) {
 
         String email = normalizeEmail(userEmail);
 
         if (jobId == null) {
-            throw new IllegalArgumentException(
-                    "Job ID is required"
-            );
+            throw new IllegalArgumentException("Job ID is required");
         }
 
         User user = findUserByEmail(email);
 
         if (user == null) {
-            throw new IllegalArgumentException(
-                    "User not found"
-            );
+            throw new IllegalArgumentException("User not found");
         }
 
         if (!isJobSeekerRole(user.getRole())) {
@@ -84,8 +79,8 @@ public class ApplicationService {
             );
         }
 
-        if (applicationRepository
-                .existsByUserIdAndJobId(user.getId(), jobId)) {
+        if (applicationRepository.existsByUserIdAndJobId(
+                user.getId(), jobId)) {
 
             throw new IllegalArgumentException(
                     "You have already applied for this job"
@@ -98,8 +93,7 @@ public class ApplicationService {
         application.setJob(job);
         application.setStatus("APPLIED");
 
-        Application saved =
-                applicationRepository.save(application);
+        Application saved = applicationRepository.save(application);
 
         sendApplicationNotification(saved);
         sendApplicationEmail(saved);
@@ -133,22 +127,17 @@ public class ApplicationService {
     // =====================================================
 
     @Transactional(readOnly = true)
-    public List<Application> getApplicationsForUser(
-            String email) {
+    public List<Application> getApplicationsForUser(String email) {
 
-        User user = findUserByEmail(
-                normalizeEmail(email)
-        );
+        User user = findUserByEmail(normalizeEmail(email));
 
         if (user == null) {
-            throw new IllegalArgumentException(
-                    "User not found"
-            );
+            throw new IllegalArgumentException("User not found");
         }
 
-        return applicationRepository.findByUserId(
-                user.getId()
-        );
+        // Fetch Job and User together to prevent LazyInitializationException
+        return applicationRepository
+                .findApplicationsWithJobAndUserByUserId(user.getId());
     }
 
     // =====================================================
@@ -156,13 +145,10 @@ public class ApplicationService {
     // =====================================================
 
     @Transactional(readOnly = true)
-    public List<Application> getApplicationsByUser(
-            Long userId) {
+    public List<Application> getApplicationsByUser(Long userId) {
 
         if (userId == null) {
-            throw new IllegalArgumentException(
-                    "User ID is required"
-            );
+            throw new IllegalArgumentException("User ID is required");
         }
 
         return applicationRepository.findByUserId(userId);
@@ -173,13 +159,10 @@ public class ApplicationService {
     // =====================================================
 
     @Transactional(readOnly = true)
-    public List<Application> getApplicationsByJob(
-            Long jobId) {
+    public List<Application> getApplicationsByJob(Long jobId) {
 
         if (jobId == null) {
-            throw new IllegalArgumentException(
-                    "Job ID is required"
-            );
+            throw new IllegalArgumentException("Job ID is required");
         }
 
         return applicationRepository.findByJobId(jobId);
@@ -201,20 +184,13 @@ public class ApplicationService {
             return false;
         }
 
-        User employer =
-                findUserByEmail(
-                        normalizeEmail(employerEmail)
-                );
+        User employer = findUserByEmail(normalizeEmail(employerEmail));
 
-        if (employer == null ||
-                employer.getId() == null) {
-
+        if (employer == null || employer.getId() == null) {
             return false;
         }
 
-        Job job =
-                jobRepository.findById(jobId)
-                        .orElse(null);
+        Job job = jobRepository.findById(jobId).orElse(null);
 
         if (job == null ||
                 job.getEmployer() == null ||
@@ -223,9 +199,7 @@ public class ApplicationService {
             return false;
         }
 
-        return job.getEmployer()
-                .getId()
-                .equals(employer.getId());
+        return job.getEmployer().getId().equals(employer.getId());
     }
 
     // =====================================================
@@ -236,10 +210,7 @@ public class ApplicationService {
     public List<Application> getApplicationsForEmployer(
             String employerEmail) {
 
-        User employer =
-                findUserByEmail(
-                        normalizeEmail(employerEmail)
-                );
+        User employer = findUserByEmail(normalizeEmail(employerEmail));
 
         if (employer == null) {
             throw new IllegalArgumentException(
@@ -249,10 +220,9 @@ public class ApplicationService {
 
         validateEmployerRole(employer);
 
-        return applicationRepository
-                .findByJobEmployerId(
-                        employer.getId()
-                );
+        return applicationRepository.findByJobEmployerId(
+                employer.getId()
+        );
     }
 
     // =====================================================
@@ -264,10 +234,7 @@ public class ApplicationService {
             String employerEmail,
             String status) {
 
-        User employer =
-                findUserByEmail(
-                        normalizeEmail(employerEmail)
-                );
+        User employer = findUserByEmail(normalizeEmail(employerEmail));
 
         if (employer == null) {
             throw new IllegalArgumentException(
@@ -277,34 +244,27 @@ public class ApplicationService {
 
         validateEmployerRole(employer);
 
-        String normalizedStatus =
-                normalizeStatus(status);
+        String normalizedStatus = normalizeStatus(status);
 
-        return applicationRepository
-                .findByJobEmployerIdAndStatus(
-                        employer.getId(),
-                        normalizedStatus
-                );
+        return applicationRepository.findByJobEmployerIdAndStatus(
+                employer.getId(),
+                normalizedStatus
+        );
     }
 
     // =====================================================
     // UPDATE STATUS
     // =====================================================
 
-    public Application updateStatus(
-            Long applicationId,
-            String status) {
+    public Application updateStatus(Long applicationId, String status) {
 
-        Application application =
-                getApplication(applicationId);
+        Application application = getApplication(applicationId);
 
-        String normalizedStatus =
-                normalizeStatus(status);
+        String normalizedStatus = normalizeStatus(status);
 
         application.setStatus(normalizedStatus);
 
-        Application saved =
-                applicationRepository.save(application);
+        Application saved = applicationRepository.save(application);
 
         sendStatusNotification(saved);
         sendStatusEmail(saved);
@@ -321,13 +281,9 @@ public class ApplicationService {
             String status,
             String employerEmail) {
 
-        Application application =
-                getApplication(applicationId);
+        Application application = getApplication(applicationId);
 
-        User employer =
-                findUserByEmail(
-                        normalizeEmail(employerEmail)
-                );
+        User employer = findUserByEmail(normalizeEmail(employerEmail));
 
         if (employer == null) {
             throw new IllegalArgumentException(
@@ -342,22 +298,18 @@ public class ApplicationService {
         if (job == null ||
                 job.getEmployer() == null ||
                 job.getEmployer().getId() == null ||
-                !job.getEmployer()
-                        .getId()
-                        .equals(employer.getId())) {
+                !job.getEmployer().getId().equals(employer.getId())) {
 
             throw new IllegalArgumentException(
                     "You are not authorized to update this application"
             );
         }
 
-        String normalizedStatus =
-                normalizeStatus(status);
+        String normalizedStatus = normalizeStatus(status);
 
         application.setStatus(normalizedStatus);
 
-        Application saved =
-                applicationRepository.save(application);
+        Application saved = applicationRepository.save(application);
 
         sendStatusNotification(saved);
         sendStatusEmail(saved);
@@ -373,25 +325,17 @@ public class ApplicationService {
             Long applicationId,
             String userEmail) {
 
-        Application application =
-                getApplication(applicationId);
+        Application application = getApplication(applicationId);
 
-        User user =
-                findUserByEmail(
-                        normalizeEmail(userEmail)
-                );
+        User user = findUserByEmail(normalizeEmail(userEmail));
 
         if (user == null) {
-            throw new IllegalArgumentException(
-                    "User not found"
-            );
+            throw new IllegalArgumentException("User not found");
         }
 
         if (application.getUser() == null ||
                 application.getUser().getId() == null ||
-                !application.getUser()
-                        .getId()
-                        .equals(user.getId())) {
+                !application.getUser().getId().equals(user.getId())) {
 
             throw new IllegalArgumentException(
                     "You are not authorized to delete this application"
@@ -407,7 +351,6 @@ public class ApplicationService {
 
     @Transactional(readOnly = true)
     public long getTotalApplications() {
-
         return applicationRepository.count();
     }
 
@@ -431,10 +374,7 @@ public class ApplicationService {
     public EmployerAnalyticsResponse getEmployerAnalytics(
             String employerEmail) {
 
-        User employer =
-                findUserByEmail(
-                        normalizeEmail(employerEmail)
-                );
+        User employer = findUserByEmail(normalizeEmail(employerEmail));
 
         if (employer == null) {
             throw new IllegalArgumentException(
@@ -447,43 +387,32 @@ public class ApplicationService {
         Long employerId = employer.getId();
 
         long totalApplications =
-                applicationRepository
-                        .countByJobEmployerId(employerId);
+                applicationRepository.countByJobEmployerId(employerId);
 
         long applied =
-                applicationRepository
-                        .countByJobEmployerIdAndStatus(
-                                employerId,
-                                "APPLIED"
-                        );
+                applicationRepository.countByJobEmployerIdAndStatus(
+                        employerId, "APPLIED"
+                );
 
         long shortlisted =
-                applicationRepository
-                        .countByJobEmployerIdAndStatus(
-                                employerId,
-                                "SHORTLISTED"
-                        );
+                applicationRepository.countByJobEmployerIdAndStatus(
+                        employerId, "SHORTLISTED"
+                );
 
         long interview =
-                applicationRepository
-                        .countByJobEmployerIdAndStatus(
-                                employerId,
-                                "INTERVIEW"
-                        );
+                applicationRepository.countByJobEmployerIdAndStatus(
+                        employerId, "INTERVIEW"
+                );
 
         long rejected =
-                applicationRepository
-                        .countByJobEmployerIdAndStatus(
-                                employerId,
-                                "REJECTED"
-                        );
+                applicationRepository.countByJobEmployerIdAndStatus(
+                        employerId, "REJECTED"
+                );
 
         long hired =
-                applicationRepository
-                        .countByJobEmployerIdAndStatus(
-                                employerId,
-                                "HIRED"
-                        );
+                applicationRepository.countByJobEmployerIdAndStatus(
+                        employerId, "HIRED"
+                );
 
         return EmployerAnalyticsResponse.builder()
                 .totalApplications(totalApplications)
@@ -502,15 +431,10 @@ public class ApplicationService {
     @Transactional(readOnly = true)
     public Long getUserIdByEmail(String email) {
 
-        User user =
-                findUserByEmail(
-                        normalizeEmail(email)
-                );
+        User user = findUserByEmail(normalizeEmail(email));
 
         if (user == null) {
-            throw new IllegalArgumentException(
-                    "User not found"
-            );
+            throw new IllegalArgumentException("User not found");
         }
 
         return user.getId();
@@ -522,9 +446,7 @@ public class ApplicationService {
 
     private User findUserByEmail(String email) {
 
-        if (email == null ||
-                email.trim().isEmpty()) {
-
+        if (email == null || email.trim().isEmpty()) {
             return null;
         }
 
@@ -539,18 +461,13 @@ public class ApplicationService {
 
     private void validateEmployerRole(User user) {
 
-        if (user == null ||
-                user.getRole() == null) {
-
+        if (user == null || user.getRole() == null) {
             throw new IllegalArgumentException(
                     "Only employers or recruiters can manage applications"
             );
         }
 
-        String role =
-                user.getRole()
-                        .trim()
-                        .toUpperCase(Locale.ROOT);
+        String role = user.getRole().trim().toUpperCase(Locale.ROOT);
 
         if (!role.equals("ROLE_EMPLOYER")
                 && !role.equals("EMPLOYER")
@@ -573,9 +490,7 @@ public class ApplicationService {
             return false;
         }
 
-        String normalized =
-                role.trim()
-                        .toUpperCase(Locale.ROOT);
+        String normalized = role.trim().toUpperCase(Locale.ROOT);
 
         return normalized.equals("ROLE_JOB_SEEKER")
                 || normalized.equals("JOB_SEEKER")
@@ -591,20 +506,15 @@ public class ApplicationService {
 
     private String normalizeStatus(String status) {
 
-        if (status == null ||
-                status.trim().isEmpty()) {
-
+        if (status == null || status.trim().isEmpty()) {
             throw new IllegalArgumentException(
                     "Application status is required"
             );
         }
 
-        String normalized =
-                status.trim()
-                        .toUpperCase(Locale.ROOT);
+        String normalized = status.trim().toUpperCase(Locale.ROOT);
 
         if (!isValidStatus(normalized)) {
-
             throw new IllegalArgumentException(
                     "Invalid application status: " + status
             );
@@ -630,8 +540,7 @@ public class ApplicationService {
     // APPLICATION NOTIFICATION
     // =====================================================
 
-    private void sendApplicationNotification(
-            Application application) {
+    private void sendApplicationNotification(Application application) {
 
         try {
             if (application == null ||
@@ -642,9 +551,7 @@ public class ApplicationService {
             }
 
             notificationService.createNotification(
-                    application.getJob()
-                            .getEmployer()
-                            .getId(),
+                    application.getJob().getEmployer().getId(),
                     "NEW_APPLICATION",
                     "New application received for "
                             + safe(application.getJob().getTitle())
@@ -660,8 +567,7 @@ public class ApplicationService {
     // STATUS NOTIFICATION
     // =====================================================
 
-    private void sendStatusNotification(
-            Application application) {
+    private void sendStatusNotification(Application application) {
 
         try {
             if (application == null ||
@@ -687,8 +593,7 @@ public class ApplicationService {
     // APPLICATION EMAIL
     // =====================================================
 
-    private void sendApplicationEmail(
-            Application application) {
+    private void sendApplicationEmail(Application application) {
 
         try {
             if (application == null ||
@@ -717,8 +622,7 @@ public class ApplicationService {
     // STATUS EMAIL
     // =====================================================
 
-    private void sendStatusEmail(
-            Application application) {
+    private void sendStatusEmail(Application application) {
 
         try {
             if (application == null ||
@@ -746,16 +650,13 @@ public class ApplicationService {
 
     private String normalizeEmail(String email) {
 
-        if (email == null ||
-                email.trim().isEmpty()) {
-
+        if (email == null || email.trim().isEmpty()) {
             throw new IllegalArgumentException(
                     "Authenticated user is required"
             );
         }
 
-        return email.trim()
-                .toLowerCase(Locale.ROOT);
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     // =====================================================
@@ -764,9 +665,7 @@ public class ApplicationService {
 
     private String safe(String value) {
 
-        if (value == null ||
-                value.trim().isEmpty()) {
-
+        if (value == null || value.trim().isEmpty()) {
             return "Job";
         }
 
@@ -779,13 +678,10 @@ public class ApplicationService {
 
     private String safeStatus(String status) {
 
-        if (status == null ||
-                status.trim().isEmpty()) {
-
+        if (status == null || status.trim().isEmpty()) {
             return "UPDATED";
         }
 
-        return status.trim()
-                .toUpperCase(Locale.ROOT);
+        return status.trim().toUpperCase(Locale.ROOT);
     }
 }
